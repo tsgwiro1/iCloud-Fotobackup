@@ -69,7 +69,7 @@ NUTZLAST=$(cat << EOF
       "state_topic": "$STATE",
       "value_template": "{{ 'ON' if value_json.beanstandungen | int > 0 else 'OFF' }}",
       "json_attributes_topic": "$STATE",
-      "json_attributes_template": "{{ {'defekte': value_json.defekte, 'fehlend': value_json.fehlend} | tojson }}"
+      "json_attributes_template": "{{ {'beanstandungen': value_json.beanstandungen, 'defekte': value_json.defekte, 'ungeklaert': value_json.ungeklaert | default(0), 'fehlend': value_json.fehlend} | tojson }}"
     },
     "pruefung_geprueft": {
       "p": "sensor",

@@ -7,6 +7,10 @@ secrets.conf
 # andere ist docs/entscheidungen.md.
 backup_konzept.md
 
+# Arbeitsplan zur Ablösung des Admin-Zugangs. Enthaelt Adressen, Kontonamen
+# und Dateipfade dieser Installation.
+plan-dienstkonto-fotobackup.md
+
 # Protokolle und Berichte
 protokolle/
 *.log

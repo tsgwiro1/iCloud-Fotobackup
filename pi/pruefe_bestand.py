@@ -3,17 +3,29 @@
 pruefe_bestand.py – prüft den Fotobestand auf stille Datenfehler.
 
 Läuft auf dem Zielrechner, braucht den Mac nicht. Für jede Datei werden Prüfsumme
-(BLAKE3), Grösse und Änderungszeit gespeichert. Beim nächsten Lauf wird
-verglichen:
+(BLAKE3), Grösse, Änderungszeit (mtime) und Statusänderungszeit (ctime)
+gespeichert. Beim nächsten Lauf wird verglichen:
 
-  Grösse und mtime gleich, Hash gleich    -> in Ordnung
-  nicht in der Liste                      -> neu, wird aufgenommen
-  Grösse oder mtime geändert              -> legitimer Neuexport, Hash erneuert
-  Grösse und mtime gleich, Hash anders    -> BITFAeULE, Alarm
-  in der Liste, aber Datei fehlt          -> vermerkt, kein Alarm
+  Grösse und mtime gleich, Hash gleich       -> in Ordnung
+  nicht in der Liste                         -> neu, wird aufgenommen
+  Grösse oder mtime geändert                 -> legitimer Neuexport, Hash erneuert
+  nur Hash anders, aber ctime auch anders    -> legitimer Neuexport, Hash erneuert
+  nur Hash anders, ctime gleich              -> BITFAeULE, Alarm
+  in der Liste, aber Datei fehlt             -> vermerkt, kein Alarm
 
-Nur der vierte Fall ist echter Schaden: Der Inhalt hat sich geändert, ohne
-dass jemand die Datei angefasst hat.
+Warum die ctime dazugehört: `fotoexport.sh` ruft osxphotos mit `--sidecar XMP`
+und `--touch-file` auf. `--touch-file` setzt die mtime der exportierten Datei
+auf das Aufnahmedatum – auch bei einer eben neu geschriebenen XMP. Und deren
+Grösse bleibt oft gleich, weil sich darin nur Zahlen gleicher Stellenzahl
+ändern (Gesichtskoordinaten, die Apple Fotos laufend neu rechnet). Grösse und
+mtime allein erklären einen solchen Neuschrieb deshalb nicht: Der erste scharfe
+Lauf am 1. September 2026 meldete 389 Sidecars als beschädigt, alle zu Unrecht.
+
+Die ctime lässt sich nicht setzen – kein `touch`, kein `--touch-file` kommt an
+ihr vorbei. Bitfäule wiederum ändert sie nicht, denn das Dateisystem erfährt vom
+gekippten Bit nichts. Das ist der Preis dieser Schärfe: Ein Schreibvorgang, der
+eine Datei versehentlich überschreibt, gilt fortan als legitim. Gesucht wird
+Verfall im Medium, nicht der irrtümliche Zugriff.
 
 Das Ergebnis geht per MQTT an Home Assistant.
 
@@ -79,17 +91,27 @@ def protokolliere(text, datei):
 
 
 def liste_lesen():
-    """Liefert {pfad: (hash, groesse, mtime)}."""
+    """Liefert {pfad: (hash, groesse, mtime, ctime)}.
+
+    Zeilen im alten Format ohne ctime werden weiter gelesen; ihre ctime ist
+    None. Beim ersten Lauf nach der Umstellung fehlt damit die Vergleichsbasis
+    für den ctime-Test – solche Fälle heissen "ungeklärt" und lösen keinen
+    Alarm aus. Ab dem Folgelauf steht die ctime in der Liste.
+    """
     bekannt = {}
     if not LISTE.exists():
         return bekannt
     for zeile in LISTE.read_text().splitlines():
         if not zeile:
             continue
-        teile = zeile.split("\t", 3)
-        if len(teile) == 4:
+        teile = zeile.split("\t", 4)
+        if len(teile) == 5:
+            h, groesse, mtime, ctime, pfad = teile
+            bekannt[pfad] = (h, int(groesse), int(float(mtime)),
+                             int(float(ctime)))
+        elif len(teile) == 4:
             h, groesse, mtime, pfad = teile
-            bekannt[pfad] = (h, int(groesse), int(float(mtime)))
+            bekannt[pfad] = (h, int(groesse), int(float(mtime)), None)
     return bekannt
 
 
@@ -99,8 +121,8 @@ def liste_schreiben(eintraege):
     tmp = LISTE.with_suffix(".neu")
     with tmp.open("w") as f:
         for pfad in sorted(eintraege):
-            h, groesse, mtime = eintraege[pfad]
-            f.write(f"{h}\t{groesse}\t{mtime}\t{pfad}\n")
+            h, groesse, mtime, ctime = eintraege[pfad]
+            f.write(f"{h}\t{groesse}\t{mtime}\t{ctime}\t{pfad}\n")
     os.replace(tmp, LISTE)
 
 
@@ -179,7 +201,8 @@ def main():
         for rel in dateien:
             try:
                 st = (BESTAND / rel).stat()
-                merkmale[rel] = (st.st_size, int(st.st_mtime))
+                merkmale[rel] = (st.st_size, int(st.st_mtime),
+                                 int(st.st_ctime))
             except OSError as e:
                 protokolliere(f"nicht lesbar: {rel} ({e})", log)
 
@@ -187,32 +210,41 @@ def main():
         protokolliere("Berechne Prüfsummen...", log)
         hashes = hashen(dateien)
 
-        neu, aktualisiert, defekt, unveraendert = [], [], [], 0
+        neu, aktualisiert, defekt, ungeklaert = [], [], [], []
+        unveraendert = 0
         eintraege = {}
         gesamt_bytes = 0
 
         for rel in dateien:
-            groesse, mtime = merkmale[rel]
+            groesse, mtime, ctime = merkmale[rel]
             gesamt_bytes += groesse
             h = hashes.get(rel)
             if h is None:
                 protokolliere(f"keine Prüfsumme erhalten: {rel}", log)
                 continue
 
-            eintraege[rel] = (h, groesse, mtime)
+            eintraege[rel] = (h, groesse, mtime, ctime)
 
             if rel not in bekannt:
                 neu.append(rel)
                 continue
 
-            alt_h, alt_groesse, alt_mtime = bekannt[rel]
+            alt_h, alt_groesse, alt_mtime, alt_ctime = bekannt[rel]
             if (groesse, mtime) != (alt_groesse, alt_mtime):
                 if h != alt_h:
                     aktualisiert.append(rel)
                 else:
                     unveraendert += 1
             elif h != alt_h:
-                defekt.append(rel)
+                # Grösse und mtime gleich, der Inhalt aber nicht. Die ctime
+                # entscheidet, ob jemand geschrieben hat oder das Medium
+                # gebröselt ist.
+                if alt_ctime is None:
+                    ungeklaert.append(rel)
+                elif ctime != alt_ctime:
+                    aktualisiert.append(rel)
+                else:
+                    defekt.append(rel)
             else:
                 unveraendert += 1
 
@@ -228,13 +260,25 @@ def main():
         protokolliere(f"unverändert   {unveraendert}", log)
         protokolliere(f"neu           {len(neu)}", log)
         protokolliere(f"aktualisiert  {len(aktualisiert)}", log)
+        protokolliere(f"ungeklärt     {len(ungeklaert)}", log)
         protokolliere(f"fehlend       {len(fehlend)}", log)
         protokolliere(f"BESCHÄDIGT    {len(defekt)}", log)
         protokolliere(f"Bestand       {groesse_gb} GB", log)
         protokolliere(f"Dauer         {dauer} s", log)
 
+        if ungeklaert:
+            protokolliere("", log)
+            protokolliere(f"{len(ungeklaert)} Dateien ohne gespeicherte ctime "
+                          "geändert – kein Alarm, die Vergleichsbasis fehlte.",
+                          log)
+            protokolliere("Ab dem nächsten Lauf greift der ctime-Test.", log)
+
         for rel in defekt:
             protokolliere(f"  BESCHÄDIGT: {rel}", log)
+        for rel in ungeklaert[:20]:
+            protokolliere(f"  ungeklärt: {rel}", log)
+        if len(ungeklaert) > 20:
+            protokolliere(f"  ... und {len(ungeklaert) - 20} weitere", log)
         for rel in fehlend[:20]:
             protokolliere(f"  fehlt: {rel}", log)
         if len(fehlend) > 20:
@@ -245,6 +289,7 @@ def main():
             "geprueft": len(eintraege),
             "neu": len(neu),
             "aktualisiert": len(aktualisiert),
+            "ungeklaert": len(ungeklaert),
             "fehlend": len(fehlend),
             "beanstandungen": len(defekt),
             "defekte": defekt[:20],

@@ -30,7 +30,7 @@ verdrahtet. Frei wählbar sind nur die Daten-Topics.
 | Entität | Typ | Bedeutung |
 |---|---|---|
 | Pruefung Status | Sensor | `ok` oder `beanstandet` |
-| Bestand beschaedigt | Binärsensor `problem` | Auslöser für die Meldung |
+| Bestand beschaedigt | Binärsensor `problem` | Auslöser für die Meldung. Attribute: `beanstandungen`, `defekte` (max. 20), `ungeklaert`, `fehlend` |
 | Gepruefte Dateien | Sensor | Umfang des letzten Laufs |
 | Beanstandungen | Sensor | Zahl beschädigter Dateien |
 | Letzte Pruefung | Sensor `timestamp` | wann zuletzt geprüft wurde |
@@ -63,7 +63,16 @@ Die Liste der betroffenen Dateien hängt als Attribut am jeweiligen Zähler.
 ## Automation 1: Bestand beschädigt
 
 Meldet sich, wenn die Prüfung eine Datei findet, deren Inhalt sich geändert hat,
-ohne dass Grösse oder Zeitstempel es täten – also stiller Datenverfall.
+ohne dass Grösse, mtime oder ctime es täten – also stiller Datenverfall.
+
+Die Zahl kommt aus einem **Attribut des Binärsensors**, nicht aus dem
+Zählersensor. Beide werden aus derselben MQTT-Nutzlast gespeist, aber
+nacheinander: Beim Auslösen trägt der Zählersensor noch den Vorwert. Am
+1. September 2026 meldete die Notification deshalb „0 beschädigte Datei(en)"
+und listete zugleich 20 Dateien.
+
+Die Liste im Attribut endet nach 20 Einträgen; der Rest steht nur im Protokoll
+auf dem Server.
 
 ```yaml
 alias: Fotobackup - Bestand beschaedigt
@@ -72,23 +81,32 @@ triggers:
   - trigger: state
     entity_id: binary_sensor.DEIN_GERAET_bestand_beschaedigt
     to: "on"
+variables:
+  anzahl: >
+    {{ state_attr('binary_sensor.DEIN_GERAET_bestand_beschaedigt',
+                  'beanstandungen') }}
+  gelistet: >
+    {{ state_attr('binary_sensor.DEIN_GERAET_bestand_beschaedigt', 'defekte')
+       | default([], true) | count }}
 actions:
   - action: persistent_notification.create
     data:
       notification_id: fotobackup_beschaedigt
       title: "Fotobackup: beschädigte Dateien"
       message: >
-        Die Bestandsprüfung hat
-        {{ states('sensor.DEIN_GERAET_beanstandungen') }}
-        beschädigte Datei(en) gefunden.
+        Die Bestandsprüfung hat {{ anzahl }} beschädigte Datei(en) gefunden.
 
         **Betroffen:**
-        {% for d in state_attr('binary_sensor.DEIN_GERAET_bestand_beschaedigt', 'defekte') %}
+        {% for d in state_attr('binary_sensor.DEIN_GERAET_bestand_beschaedigt', 'defekte') | default([], true) %}
         - `{{ d }}`
         {% endfor %}
+        {% if anzahl | int(0) > gelistet | int(0) %}
+        … und {{ anzahl | int(0) - gelistet | int(0) }} weitere. Die
+        vollständige Liste steht nur im Protokoll.
+        {% endif %}
 
-        Diese Dateien haben unveränderte Größe und Änderungszeit, aber einen
-        anderen Inhalt als beim letzten Lauf.
+        Diese Dateien haben unveränderte Größe, Änderungszeit und ctime, aber
+        einen anderen Inhalt als beim letzten Lauf.
 
         **Behebung:** Die Dateien auf dem Server löschen und den Export laufen
         lassen – er holt sie aus iCloud neu.

@@ -54,8 +54,8 @@ Problem und braucht ein anderes Werkzeug.
 
 ```
 /srv/fotos/
-  2005/06/20050617_000135_MVI_1047.avi
-  2026/07/20260722_143012_IMG_9184.HEIC
+  2005/06/20050601_120000_MVI_0001.avi
+  2026/07/20260701_120000_IMG_0002.HEIC
   _geloescht/2026-08/…        Quarantäne
   _berichte/export_2026-08-03.csv
   _berichte/export_2026-08-03.csv.fertig
@@ -379,19 +379,46 @@ Mac wird dafür nicht gebraucht.**
 
 ### Die Unterscheidung, auf die es ankommt
 
-Gespeichert werden **Hash, Grösse und Änderungszeit**. Ohne die letzten beiden
-gäbe es Fehlalarme bei jedem legitimen Neuexport:
+Gespeichert werden **Hash, Grösse, Änderungszeit (mtime) und
+Statusänderungszeit (ctime)**. Ohne die letzten drei gäbe es Fehlalarme bei
+jedem legitimen Neuexport:
 
 | Situation | Erkennung | Reaktion |
 |---|---|---|
 | alles gleich | — | still |
 | nicht in der Liste | neu | aufnehmen, still |
 | Grösse oder mtime geändert | Neuexport | Hash erneuern, still |
-| **Grösse und mtime gleich, Hash anders** | **Bitfäule** | **Alarm** |
+| nur Hash anders, ctime auch anders | Neuexport | Hash erneuern, still |
+| **nur Hash anders, ctime gleich** | **Bitfäule** | **Alarm** |
 | in der Liste, Datei fehlt | gelöscht | protokollieren |
 
 Nur die hervorgehobene Zeile ist echter Schaden: Der Inhalt hat sich geändert,
 ohne dass jemand die Datei angefasst hat.
+
+### Warum die ctime dazugehört
+
+Grösse und mtime allein reichen nicht. Der Export läuft mit `--sidecar XMP` und
+`--touch-file`; `--touch-file` setzt die mtime jeder exportierten Datei auf das
+Aufnahmedatum – auch die einer eben neu geschriebenen XMP. Deren Grösse bleibt
+obendrein oft gleich, weil sich darin nur Zahlen gleicher Stellenzahl ändern:
+Gesichtskoordinaten, die Apple Fotos laufend neu rechnet.
+
+Der erste scharfe Lauf am 1. September 2026 meldete deshalb 389 Dateien als
+beschädigt – ausnahmslos Sidecars, verteilt über alle Jahrgänge. Ein Medium,
+das 0,4 % seiner Dateien in vier Wochen zerlegt, trifft nicht ausgerechnet den
+einen Dateityp.
+
+Die ctime ist der ehrliche Marker: Sie lässt sich nicht setzen, kein `touch`
+kommt an ihr vorbei. Und Bitfäule ändert sie nicht, denn das Dateisystem erfährt
+vom gekippten Bit nichts.
+
+Der Preis: Ein Schreibvorgang, der eine Datei versehentlich überschreibt, gilt
+fortan als legitim. Gesucht wird Verfall im Medium, nicht der irrtümliche
+Zugriff.
+
+Zeilen aus dem alten Listenformat ohne ctime werden weiter gelesen. Fehlt die
+Vergleichsbasis, heisst der Fall **ungeklärt**: protokolliert, kein Alarm. Ab
+dem Folgelauf steht die ctime in der Liste.
 
 ### Warum BLAKE3 statt SHA-256
 

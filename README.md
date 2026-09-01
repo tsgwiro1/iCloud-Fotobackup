@@ -50,7 +50,7 @@ Dazu drei Dinge, die ein Kopierskript nicht hat:
 
 | | |
 |---|---|
-| 🔍 **Bitfäule-Prüfung** | Monatlich BLAKE3 über den Bestand. Erkennt Dateien, deren Inhalt sich geändert hat, ohne dass Größe oder Zeitstempel es täten. |
+| 🔍 **Bitfäule-Prüfung** | Monatlich BLAKE3 über den Bestand. Erkennt Dateien, deren Inhalt sich geändert hat, ohne dass Größe, mtime oder ctime es täten. |
 | 🗑️ **Quarantäne statt Löschen** | Was nicht mehr in der Mediathek ist, wird verschoben, nicht gelöscht. Ein Backup, das Löschungen mitspiegelt, schützt vor nichts. |
 | 🏠 **Meldung an Home Assistant** | Optional. Meldet sich, wenn etwas kaputt ist – und auch dann, wenn die Prüfung selbst ausfällt. |
 
@@ -153,7 +153,7 @@ NÄCHSTER geplanter Lauf
         Aufruf    ca. 12:30 (letzter 12:00, alle 30 min)
         Abstand   frei (letzter Lauf 08.08. 16:01)
         Netzteil  FEHLT – der Lauf würde ausgelassen
-        Server    192.168.0.6 erreichbar
+        Server    192.168.1.10 erreichbar
         Platz     51 GB frei (Untergrenze 8 GB)
 ```
 
@@ -190,10 +190,15 @@ Importartefakt. **Schreibt nichts in die Mediathek.**
 
 ### `pi/pruefe_bestand.py`
 
-Die Bitfäule-Prüfung, läuft auf dem Server ohne Mac. Speichert Hash, Größe und
-Änderungszeit je Datei. Alarm gibt es nur, wenn sich der **Hash ändert, während
-Größe und Zeitstempel gleich bleiben** – alles andere ist ein legitimer
-Neuexport.
+Die Bitfäule-Prüfung, läuft auf dem Server ohne Mac. Speichert Hash, Größe,
+Änderungszeit (mtime) und Statusänderungszeit (ctime) je Datei. Alarm gibt es
+nur, wenn sich der **Hash ändert, während Größe, mtime und ctime gleich
+bleiben** – alles andere ist ein legitimer Neuexport.
+
+Die ctime gehört dazu, weil der Export mit `--touch-file` läuft und die mtime
+exportierter Dateien aufs Aufnahmedatum zurücksetzt. Bei XMP-Sidecars bleibt
+dabei auch die Größe oft gleich; ohne die ctime galt jeder solche Neuschrieb als
+Bitfäule.
 
 ### `pi/quarantaene.py`
 

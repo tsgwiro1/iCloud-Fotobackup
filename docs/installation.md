@@ -242,7 +242,7 @@ Es wird nichts geschrieben. Was du sehen willst:
 
 ```
 Verbunden: /Users/…/mnt/fotos
-Exported … to …/2026/07/20260725_215736_IMG_6128.JPG
+Exported … to …/2026/07/20260701_120000_IMG_0002.JPG
 Verbindung wird getrennt.
 ```
 

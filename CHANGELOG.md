@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-09-01
+
+### Fixed
+- Die Bestandsprüfung meldet legitim neu geschriebene XMP-Sidecars nicht mehr
+  als Bitfäule.
+
+  Der erste scharfe Lauf am 1. September meldete 389 beschädigte Dateien –
+  ausnahmslos Sidecars, verteilt über alle Jahrgänge von 2016 bis 2026. Keine
+  einzige Foto- oder Videodatei war darunter.
+
+  Grund ist das Zusammenspiel zweier Optionen des Exports: `--sidecar XMP`
+  schreibt die Sidecars, `--touch-file` setzt danach die mtime jeder
+  exportierten Datei auf das Aufnahmedatum – auch die der eben geschriebenen
+  XMP. Deren Grösse bleibt obendrein oft gleich, weil sich darin nur Zahlen
+  gleicher Stellenzahl ändern: Gesichtskoordinaten, die Apple Fotos laufend neu
+  rechnet. Damit fiel jeder Sidecar-Neuschrieb in genau den Fall, den die
+  Prüfung „Bitfäule" nennt.
+
+  Die ctime zeigt es, das Paar aus Foto und Sidecar nebeneinander:
+
+  ```
+  <foto>.JPG.xmp   mtime = Aufnahmedatum   ctime 2026-08-10 23:48   (Export)
+  <foto>.JPG       mtime = Aufnahmedatum   ctime 2026-08-03 05:13   (Erstlauf)
+  ```
+
+  Die Sidecar-Datei wurde neu geschrieben, das Foto seit dem Erstlauf nicht
+  mehr angefasst – an der mtime ist das nicht zu sehen.
+
+- Die Notification in Home Assistant nennt die richtige Zahl. Sie las den
+  Zählersensor, der beim Auslösen noch den Vorwert trug: „0 beschädigte
+  Datei(en)" über einer Liste von 20. Die Zahl kommt jetzt aus einem Attribut
+  desselben Binärsensors, der die Automation auslöst – aus derselben
+  MQTT-Nutzlast, damit ohne Wettlauf. Endet die Liste nach 20 Einträgen, sagt
+  die Meldung das jetzt.
+
+### Changed
+- `pruefe_bestand.py` speichert zusätzlich die ctime. Alarm gibt es nur noch,
+  wenn Grösse, mtime **und** ctime gleich bleiben, der Hash aber nicht. Die
+  ctime lässt sich nicht setzen, und Bitfäule ändert sie nicht – das
+  Dateisystem erfährt vom gekippten Bit nichts. Der Preis: ein Schreibvorgang,
+  der eine Datei versehentlich überschreibt, gilt fortan als legitim. Gesucht
+  wird Verfall im Medium, nicht der irrtümliche Zugriff.
+
+- `pruefsummen/b3.liste` hat ein Feld mehr: `hash`, `groesse`, `mtime`,
+  `ctime`, `pfad`. Zeilen im alten vierspaltigen Format werden weiter gelesen.
+  Fehlt die alte ctime, heisst der Fall **ungeklärt** – protokolliert, kein
+  Alarm. Ab dem Folgelauf steht die ctime in der Liste. Kein Handgriff nötig.
+
+- Die MQTT-Nutzlast enthält das Feld `ungeklaert`; der Binärsensor trägt
+  `beanstandungen`, `defekte`, `ungeklaert` und `fehlend` als Attribute.
+  `melde_geraet.sh` muss dafür einmal neu laufen.
+
 ## [1.2.1] - 2026-08-09
 
 ### Fixed
