@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-30
+
+### Fixed
+- `--status` zeigt beim letzten vollständigen Export das richtige Ende. Bisher
+  nahm die Anzeige die letzte Zeile „Ende, Rückgabewert" der Tagesdatei. Seit
+  1.2.1 schreibt aber auch jeder ausgelassene launchd-Aufruf eine solche Zeile,
+  und nach einem Volllauf folgen am selben Tag viele davon. Die Anzeige sah
+  dadurch aus, als hätte der Abschluss Stunden gedauert (am 27.11.2026:
+  „Export fertig" 11:55, „Ende" 16:55; tatsächlich endete der Lauf um
+  11:55:54). Jetzt gilt die erste Endzeile nach „Export fertig".
+
 ## [1.3.0] - 2026-09-01
 
 ### Fixed
@@ -383,7 +394,9 @@ sind:
 - Samba braucht `force create mode`, nicht nur `create mask`: Eine Maske
   erlaubt Bits, sie erzwingt sie nicht.
 
-[Unreleased]: https://github.com/tsgwiro1/iCloud-Fotobackup/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/tsgwiro1/iCloud-Fotobackup/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/tsgwiro1/iCloud-Fotobackup/releases/tag/v1.3.1
+[1.3.0]: https://github.com/tsgwiro1/iCloud-Fotobackup/releases/tag/v1.3.0
 [1.2.1]: https://github.com/tsgwiro1/iCloud-Fotobackup/releases/tag/v1.2.1
 [1.2.0]: https://github.com/tsgwiro1/iCloud-Fotobackup/releases/tag/v1.2.0
 [1.1.0]: https://github.com/tsgwiro1/iCloud-Fotobackup/releases/tag/v1.1.0

@@ -107,7 +107,7 @@ frei_gb() { /bin/df -g / | awk 'NR==2 {print $4}'; }
 # Beantwortet die drei Fragen, die man während und nach einem Lauf stellt:
 # läuft gerade etwas, wie ist der letzte ausgegangen, und darf der nächste.
 status_zeigen() {
-  local jetzt lauf_pid start dauer letztes_log fortschritt n gesamt
+  local jetzt zeilennr lauf_pid start dauer letztes_log fortschritt n gesamt
   local rest tempo rest_min log letzte_zeile lauf_ende
   jetzt=$(date +%s)
   # Geschätztes Ende eines gerade laufenden Exports. Wird weiter unten
@@ -173,8 +173,16 @@ status_zeigen() {
     [ -n "$letzte_zeile" ] && echo "        $letzte_zeile"
     letzte_zeile="$(grep 'Export fertig' "$log" | tail -1 || true)"
     [ -n "$letzte_zeile" ] && echo "        $letzte_zeile"
-    letzte_zeile="$(grep 'Ende, Rückgabewert' "$log" | tail -1 || true)"
-    [ -n "$letzte_zeile" ] && echo "        $letzte_zeile"
+    # Das Ende genau dieses Exports: die erste Endzeile nach „Export fertig".
+    # Die letzte Endzeile der Datei wäre falsch – nach einem Volllauf schreibt
+    # jeder ausgelassene launchd-Aufruf desselben Tages ebenfalls „Ende,
+    # Rückgabewert 0" (seit 1.2.1). Am 27.11.2026 zeigte die Anzeige deshalb
+    # 16:55 statt 11:55, als hätte der Abschluss fünf Stunden gedauert.
+    zeilennr="$(grep -n 'Export fertig' "$log" | tail -1 | cut -d: -f1 || true)"
+    if [ -n "$zeilennr" ]; then
+      letzte_zeile="$(tail -n +"$zeilennr" "$log" | grep 'Ende, Rückgabewert' | head -1 || true)"
+      [ -n "$letzte_zeile" ] && echo "        $letzte_zeile"
+    fi
   fi
   echo
 
